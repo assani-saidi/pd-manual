@@ -1191,7 +1191,7 @@
   }
 
   function viewNoContent() {
-    if (!isAdmin()) {
+    if (!isAdmin() && !(S && S.local)) {
       screen('<h1>Not set up yet</h1><p>The Procedural Documents have not been loaded yet. Please ask an admin.</p><button type="button" id="so">Sign out</button>');
       document.getElementById('so').addEventListener('click', function () { Store.signOut().then(function () { location.reload(); }); });
       return;
