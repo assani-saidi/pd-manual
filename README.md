@@ -10,11 +10,11 @@ only the app code.
 ## Set up (once)
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. In the project: **SQL Editor → New query**, paste `supabase/schema.sql`, **Run**.
+2. Apply the files in `supabase/migrations/` in order (Supabase CLI: `npx supabase db query --remote -f <file>`, or paste each into the SQL Editor). The second file makes the first existing login an admin.
 3. **Authentication → Sign In / Providers**: keep Email on, and turn **off** "Allow new users to sign up"
    (only admins create logins).
 4. **Authentication → Users → Add user**: create your own login (you choose the password).
-5. Make yourself admin: **SQL Editor**, run (with your email):
+5. If you created your login after step 2, make yourself admin in the SQL Editor (with your email):
    ```sql
    insert into public.app_users (user_id, email, is_admin)
    select id, email, true from auth.users where email = 'you@example.com';
@@ -31,7 +31,7 @@ only the app code.
   (**Admin → Who can sign in**); and restore earlier versions (**Admin → Change history**).
 - New logins: create the user in Supabase (Authentication → Users), then **Admin → Who can sign in**.
 
-Access rules are enforced by the database (row level security in `supabase/schema.sql`), not just by
+Access rules are enforced by the database (row level security in `supabase/migrations/`), not just by
 hiding buttons.
 
 ## Local mode
