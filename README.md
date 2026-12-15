@@ -29,7 +29,7 @@ only the app code.
 - **Admins** also edit PDs (blocks for steps, links, rules, KPIs, checklist items), units and the patient
   journey; manage employees and role assignments; save monitoring visits; give people access
   (**Admin → Who can sign in**); and restore earlier versions (**Admin → Change history**).
-- New logins: create the user in Supabase (Authentication → Users), then **Admin → Who can sign in**.
+- Logins: adding an employee on the **Employees** page creates their login (username + random 8-character password, shown once to copy). **New password** makes a fresh one; **Deactivate** blocks the login. Each person can **Change password** after signing in. The `staff-admin` function in `supabase/functions/` does this with the admin key on the server (deploy: `npx supabase functions deploy staff-admin --use-api`).
 
 Access rules are enforced by the database (row level security in `supabase/migrations/`), not just by
 hiding buttons.

@@ -148,10 +148,21 @@
       (isAdmin() ? '<a href="#/admin" data-nav="admin" class="admin-link">Admin</a>' : '') +
       '<span class="user-box">' +
       (S.local ? '<label class="admin-toggle" title="Local mode only — not protected"><input type="checkbox" id="local-admin"' + (S.isAdmin ? ' checked' : '') + '> Admin (local)</label>'
-        : '<span class="who" title="' + esc(S.email) + '">' + esc(S.name || S.email) + (S.isAdmin ? ' · admin' : '') + '</span><button type="button" class="btn-sm" id="signout">Sign out</button>') +
+        : '<span class="who" title="' + esc(S.email) + '">' + esc(S.name || S.email) + (S.isAdmin ? ' · admin' : '') + '</span><button type="button" class="btn-sm" id="chpw">Change password</button><button type="button" class="btn-sm" id="signout">Sign out</button>') +
       '</span></nav>';
     var la = document.getElementById('local-admin');
     if (la) la.addEventListener('change', function () { Store.setLocalAdmin(la.checked); S.isAdmin = la.checked; renderShell(); route(); });
+    var cp = document.getElementById('chpw');
+    if (cp) cp.addEventListener('click', function () {
+      var m = showModal('<h2>Change your password</h2><form id="pwf" class="stack"><label>New password (at least 8 characters)<input type="password" name="a" minlength="8" required autocomplete="new-password"></label>' +
+        '<label>Type it again<input type="password" name="b" minlength="8" required autocomplete="new-password"></label><button class="btn-primary" type="submit">Save new password</button><div class="muted" id="pwmsg"></div></form>');
+      m.querySelector('#pwf').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var f = e.target, msg = m.querySelector('#pwmsg');
+        if (f.a.value !== f.b.value) { msg.textContent = 'The two passwords are not the same.'; return; }
+        Store.changePassword(f.a.value).then(function () { msg.textContent = 'Password changed.'; f.reset(); }).catch(function (err) { msg.textContent = err.message; });
+      });
+    });
     var so = document.getElementById('signout');
     if (so) so.addEventListener('click', function () { Store.signOut().then(function () { location.hash = '#/'; location.reload(); }); });
     document.body.classList.toggle('is-admin', isAdmin());
@@ -609,33 +620,122 @@
     return rows.map(function (r) { return r.map(c).join(','); }).join('\r\n');
   }
 
-  /* ---------- employees and role assignments */
+  /* ---------- employees, their logins and role assignments */
+  var LOGIN_USERS = {};   // user_id -> app_users row (admins only)
+
+  function showModal(html, onClose) {
+    var wrap = document.createElement('div');
+    wrap.className = 'modal-wrap';
+    wrap.innerHTML = '<div class="modal card" role="dialog" aria-modal="true">' + html + '<div class="row" style="margin-top:1rem"><span class="spacer"></span><button type="button" class="btn-primary" data-close>Done</button></div></div>';
+    document.body.appendChild(wrap);
+    function close() { wrap.remove(); if (onClose) onClose(); }
+    wrap.querySelector('[data-close]').addEventListener('click', close);
+    return wrap;
+  }
+  function showCredentials(name, login, password) {
+    var site = location.origin + location.pathname;
+    var text = 'GoodX Procedural Documents\nSite: ' + site + '\nUsername: ' + login + '\nPassword: ' + password;
+    var m = showModal('<h2>Login for ' + esc(name) + '</h2>' +
+      '<p class="muted">Share these with ' + esc(name) + '. The password is shown <b>only now</b>; if it is lost, use <b>New password</b>.</p>' +
+      '<table class="tbl cred"><tr><th>Site</th><td>' + esc(site) + '</td></tr><tr><th>Username</th><td><code>' + esc(login) + '</code></td></tr><tr><th>Password</th><td><code class="pw">' + esc(password) + '</code></td></tr></table>' +
+      '<div class="row" style="margin-top:.75rem"><button type="button" id="copycred">📋 Copy login details</button><span class="muted" id="copied"></span></div>');
+    m.querySelector('#copycred').addEventListener('click', function () {
+      var done = function () { m.querySelector('#copied').textContent = 'Copied.'; };
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () { prompt('Copy these details:', text); });
+      else prompt('Copy these details:', text);
+    });
+  }
+
   function viewEmployees() {
     var day = today();
+    var remote = Store.mode() === 'supabase';
     var roleOpts = C.roles.map(function (r) { return '<option value="' + esc(r.id) + '">' + esc(r.name) + ' (' + esc(unitShort(unit(r.unit))) + ')</option>'; }).join('');
+    function loginCell(e) {
+      if (!e.user_id) return '<span class="muted">No login</span>' + (isAdmin() && remote ? '<div><button type="button" class="btn-sm" data-mklogin="' + esc(e.id) + '">Create login</button></div>' : '');
+      var u = LOGIN_USERS[e.user_id];
+      var adm = u && u.is_admin;
+      var isMe = S && S.email && u && u.email === S.email;
+      return '<code>' + esc(e.login || '') + '</code> ' + (adm ? '<span class="badge c">admin</span>' : '<span class="badge poc">staff</span>') +
+        (e.active === false ? ' <span class="badge p">blocked</span>' : '') +
+        (isAdmin() && remote ? '<div class="row" style="gap:.3rem;margin-top:.3rem"><button type="button" class="btn-sm" data-reset="' + esc(e.id) + '">New password</button>' +
+          (isMe ? '' : '<button type="button" class="btn-sm" data-mkadmin="' + esc(e.id) + '" data-to="' + (adm ? '0' : '1') + '">' + (adm ? 'Make staff' : 'Make admin') + '</button>') + '</div>' : '');
+    }
     app.innerHTML =
-      '<h1>Employees</h1><p class="muted">Roles stay the same; people move between them. Assign an employee to a role from a start date, and end the assignment when they move. Checklists and reports use these names.</p>' +
-      (isAdmin() ? '<form id="newemp" class="card row" style="align-items:end"><label style="flex:2">Full name<input name="full_name" required></label><label style="flex:1">Phone<input name="phone"></label><label style="flex:1">Email<input name="email" type="email"></label><button class="btn-primary" type="submit">+ Add employee</button></form>' : '') +
-      '<div class="table-scroll" style="margin-top:1rem"><table class="tbl"><thead><tr><th>Employee</th><th>Role(s) now</th><th>Role history</th>' + (isAdmin() ? '<th>Assign to a role</th><th></th>' : '') + '</tr></thead><tbody>' +
+      '<h1>Employees</h1><p class="muted">Add a person once; they get a login (username + random password) to sign in to this app. Roles stay the same; people move between them — assign from a start date and end it when they move.</p>' +
+      (isAdmin() ? '<form id="newemp" class="card stack"><div class="grid3"><label>Full name<input name="full_name" required autocomplete="off"></label><label>Phone<input name="phone" autocomplete="off"></label><label>Email (optional)<input name="email" type="email" autocomplete="off" placeholder="Leave empty to use a username"></label></div>' +
+        '<div class="row" style="align-items:end"><label>First role<select name="role"><option value="">None yet</option>' + roleOpts + '</select></label>' +
+        (remote ? '<label class="inline"><input type="checkbox" name="mklogin" checked> Create a login</label><label>Access<select name="admin"><option value="0">Staff (view)</option><option value="1">Admin (edit)</option></select></label>' : '<span class="muted">Logins are created only on the online site.</span>') +
+        '<span class="spacer"></span><button class="btn-primary" type="submit">+ Add employee</button></div></form>' : '') +
+      '<div class="table-scroll" style="margin-top:1rem"><table class="tbl"><thead><tr><th>Employee</th><th>Login</th><th>Role(s) now</th><th>Role history</th>' + (isAdmin() ? '<th>Assign to a role</th><th></th>' : '') + '</tr></thead><tbody>' +
       (EMP.length ? EMP.map(function (e) {
         var hist = ASG.filter(function (a) { return a.employee_id === e.id; }).sort(function (a, b) { return a.start_date < b.start_date ? 1 : -1; });
         var now = hist.filter(function (a) { return activeOn(a, day); });
         return '<tr class="' + (e.active === false ? 'inactive' : '') + '"><td><b>' + esc(e.full_name) + '</b>' + (e.active === false ? ' <span class="badge p">inactive</span>' : '') +
           '<div class="muted" style="font-size:.8rem">' + esc([e.phone, e.email].filter(Boolean).join(' · ')) + '</div></td>' +
+          '<td>' + loginCell(e) + '</td>' +
           '<td>' + (now.length ? now.map(function (a) { var r = role(a.role_id); return '<div><a href="#/role/' + esc(a.role_id) + '/pd">' + esc(r ? r.name : a.role_id) + '</a>' +
-            (isAdmin() ? ' <button type="button" class="btn-sm" data-end="' + esc(a.id) + '" title="End this assignment today">End</button>' : '') + '</div>'; }).join('') : '<span class="muted">No role</span>') + '</td>' +
+            (isAdmin() ? ' <button type="button" class="btn-sm" data-end="' + esc(a.id) + '" title="End this assignment">End</button>' : '') + '</div>'; }).join('') : '<span class="muted">No role</span>') + '</td>' +
           '<td style="font-size:.82rem">' + (hist.length ? hist.map(function (a) { var r = role(a.role_id);
             return '<div>' + esc(r ? r.name : a.role_id) + ': ' + esc(a.start_date) + ' → ' + esc(a.end_date || 'now') + (isAdmin() ? ' <a href="#" class="muted" data-delasg="' + esc(a.id) + '" title="Remove this line (mistake)">✕</a>' : '') + '</div>'; }).join('') : '<span class="muted">–</span>') + '</td>' +
           (isAdmin() ? '<td><form class="assign row" data-emp="' + esc(e.id) + '" style="flex-wrap:nowrap;gap:.3rem"><select name="role" required><option value="">Role…</option>' + roleOpts + '</select><input type="date" name="start" value="' + day + '" required style="width:150px"><button type="submit" class="btn-sm btn-primary">Assign</button></form></td>' +
             '<td style="white-space:nowrap"><button type="button" class="btn-sm" data-toggle="' + esc(e.id) + '">' + (e.active === false ? 'Reactivate' : 'Deactivate') + '</button> <button type="button" class="btn-sm btn-danger" data-delemp="' + esc(e.id) + '">Delete</button></td>' : '') + '</tr>';
-      }).join('') : '<tr><td colspan="5"><div class="empty">No employees yet.' + (isAdmin() ? ' Add the first one above.' : '') + '</div></td></tr>') +
+      }).join('') : '<tr><td colspan="6"><div class="empty">No employees yet.' + (isAdmin() ? ' Add the first one above.' : '') + '</div></td></tr>') +
       '</tbody></table></div>';
     if (!isAdmin()) return;
-    function reload() { return refreshPeople().then(viewEmployees).catch(fail); }
+
+    // Fetch fresh employees, assignments and login access, then draw the page again (fresh = no refetch).
+    function reload() {
+      return refreshPeople().then(function () { return remote ? Store.listUsers() : []; }).then(function (us) {
+        LOGIN_USERS = {}; (us || []).forEach(function (u) { LOGIN_USERS[u.user_id] = u; });
+        viewEmployees.fresh = true;
+        if (parseHash().parts[0] === 'employees') viewEmployees();
+      }).catch(fail);
+    }
+    if (remote && !viewEmployees.fresh) { reload(); return; }
+    viewEmployees.fresh = false;
+
+    function busy(btn, on) { if (btn) { btn.disabled = on; } }
     document.getElementById('newemp').addEventListener('submit', function (ev) {
-      ev.preventDefault(); var f = ev.target;
-      Store.saveEmployee({ full_name: f.full_name.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), active: true })
-        .then(function () { toast('Employee added.'); return reload(); }).catch(fail);
+      ev.preventDefault();
+      var f = ev.target, btn = f.querySelector('[type=submit]');
+      var name = f.full_name.value.trim();
+      busy(btn, true);
+      Store.saveEmployee({ full_name: name, phone: f.phone.value.trim(), email: f.email.value.trim(), active: true }).then(function (e) {
+        var steps = [];
+        if (f.role.value) steps.push(Store.saveAssignment({ employee_id: e.id, role_id: f.role.value, start_date: day }));
+        return Promise.all(steps).then(function () {
+          if (!(f.mklogin && f.mklogin.checked)) return null;
+          return Store.staffAdmin('create', e.id, { admin: f.admin.value === '1' });
+        }).then(function (cred) {
+          toast('Employee added.');
+          if (cred) showCredentials(name, cred.login, cred.password);
+          return reload();
+        });
+      }).catch(function (err) { busy(btn, false); fail(err); reload(); });
+    });
+    app.querySelectorAll('[data-mklogin]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var e = emp(b.getAttribute('data-mklogin'));
+        busy(b, true);
+        Store.staffAdmin('create', e.id, { admin: false }).then(function (cred) { showCredentials(e.full_name, cred.login, cred.password); return reload(); })
+          .catch(function (err) { busy(b, false); fail(err); });
+      });
+    });
+    app.querySelectorAll('[data-reset]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var e = emp(b.getAttribute('data-reset'));
+        if (!confirm('Give ' + e.full_name + ' a new random password? The old one stops working immediately.')) return;
+        busy(b, true);
+        Store.staffAdmin('reset', e.id).then(function (cred) { busy(b, false); showCredentials(e.full_name, cred.login, cred.password); })
+          .catch(function (err) { busy(b, false); fail(err); });
+      });
+    });
+    app.querySelectorAll('[data-mkadmin]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var e = emp(b.getAttribute('data-mkadmin')), to = b.getAttribute('data-to') === '1';
+        if (!confirm((to ? 'Make ' + e.full_name + ' an admin (can edit everything)?' : 'Make ' + e.full_name + ' staff (view only)?'))) return;
+        Store.staffAdmin('admin', e.id, { admin: to }).then(function () { toast('Access changed.'); return reload(); }).catch(fail);
+      });
     });
     app.querySelectorAll('form.assign').forEach(function (f) {
       f.addEventListener('submit', function (ev) {
@@ -664,15 +764,19 @@
     });
     app.querySelectorAll('[data-toggle]').forEach(function (b) {
       b.addEventListener('click', function () {
-        var e = emp(b.getAttribute('data-toggle'));
-        Store.saveEmployee(Object.assign({}, e, { active: e.active === false })).then(reload).catch(fail);
+        var e = emp(b.getAttribute('data-toggle')), deactivate = e.active !== false;
+        if (deactivate && !confirm('Deactivate ' + e.full_name + '?' + (e.user_id ? ' Their login is blocked until you reactivate them.' : ''))) return;
+        var step = e.user_id && remote ? Store.staffAdmin(deactivate ? 'disable' : 'enable', e.id) : Promise.resolve();
+        step.then(function () { return Store.saveEmployee(Object.assign({}, e, { active: !deactivate })); })
+          .then(function () { toast(deactivate ? 'Deactivated.' : 'Reactivated.'); return reload(); }).catch(fail);
       });
     });
     app.querySelectorAll('[data-delemp]').forEach(function (b) {
       b.addEventListener('click', function () {
         var e = emp(b.getAttribute('data-delemp'));
-        if (!confirm('Delete ' + e.full_name + ' and their role history? Saved monitoring visits keep the name. Prefer "Deactivate" for people who left.')) return;
-        Store.deleteEmployee(e.id).then(function () { toast('Employee deleted.'); return reload(); }).catch(fail);
+        if (!confirm('Delete ' + e.full_name + ', their login and their role history? Saved monitoring visits keep the name. Prefer "Deactivate" for people who left.')) return;
+        var step = e.user_id && remote ? Store.staffAdmin('delete', e.id) : Promise.resolve();
+        step.then(function () { return Store.deleteEmployee(e.id); }).then(function () { toast('Employee deleted.'); return reload(); }).catch(fail);
       });
     });
   }
@@ -1178,9 +1282,9 @@
 
   function viewLogin(msg) {
     document.title = 'Sign in — Procedural Documents';
-    screen('<h1>Procedural Documents</h1><p class="muted">Sign in with the email and password you were given.</p>' +
+    screen('<h1>Procedural Documents</h1><p class="muted">Sign in with the username (or email) and password you were given.</p>' +
       (msg ? '<div class="note-box">' + esc(msg) + '</div>' : '') +
-      '<form id="login" class="stack"><label>Email<input name="email" type="email" autocomplete="username" required></label>' +
+      '<form id="login" class="stack"><label>Username or email<input name="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>' +
       '<label>Password<input name="password" type="password" autocomplete="current-password" required></label>' +
       '<button class="btn-primary" type="submit" style="width:100%;justify-content:center">Sign in</button></form>');
     document.getElementById('login').addEventListener('submit', function (e) {

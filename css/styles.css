@@ -74,6 +74,14 @@ label > input, label > select, label > textarea { margin-top: .25rem; font-weigh
 .admin-toggle { display: flex; align-items: center; gap: .35rem; font-size: .82rem; color: var(--ink-2); margin-left: .5rem; padding: .3rem .6rem; border: 1px dashed var(--line); border-radius: 8px; cursor: pointer; user-select: none; }
 .admin-toggle input { width: auto; margin: 0; }
 .topbar[hidden] { display: none; }
+.modal-wrap { position: fixed; inset: 0; background: rgba(19, 33, 46, .45); display: grid; place-items: center; z-index: 60; padding: 1rem; }
+.modal { width: 100%; max-width: 480px; }
+.modal h2 { margin-top: 0; }
+.tbl.cred th { width: 30%; }
+.tbl.cred code { font-size: 1rem; }
+.tbl.cred code.pw { font-size: 1.25rem; letter-spacing: .08em; font-weight: 700; }
+label.inline { display: inline-flex; align-items: center; gap: .35rem; font-weight: 500; }
+label.inline input { width: auto; margin: 0; }
 .brand-logo { height: 40px; width: auto; border-radius: 6px; }
 .user-box { display: inline-flex; align-items: center; gap: .5rem; margin-left: .5rem; padding-left: .75rem; border-left: 1px solid var(--line); }
 .user-box .who { font-size: .82rem; color: var(--ink-2); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

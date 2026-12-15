@@ -69,8 +69,32 @@ window.Store = (function () {
         });
       });
     },
-    signIn: function (email, password) {
-      return sb.auth.signInWithPassword({ email: email, password: password }).then(check);
+    signIn: function (login, password) {
+      login = String(login || '').trim().toLowerCase();
+      var email = login.indexOf('@') >= 0 ? login : login + '@' + (cfg.staffDomain || 'staff.invalid');
+      return sb.auth.signInWithPassword({ email: email, password: password }).then(function (r) {
+        if (r.error && /invalid login credentials/i.test(r.error.message)) throw new Error('Wrong username or password.');
+        return check(r);
+      });
+    },
+    changePassword: function (password) {
+      return sb.auth.updateUser({ password: password }).then(check);
+    },
+    // Create / reset / block / delete an employee's login (server function with the admin key).
+    staffAdmin: function (action, employeeId, extra) {
+      if (mode !== 'supabase') return Promise.reject(new Error('Logins need the online database (not available in local mode).'));
+      var body = Object.assign({ action: action, employee_id: employeeId }, extra || {});
+      return sb.functions.invoke('staff-admin', { body: body }).then(function (r) {
+        if (!r.error) {
+          if (r.data && r.data.error) throw new Error(r.data.error);
+          return r.data;
+        }
+        var ctx = r.error.context;
+        if (ctx && typeof ctx.json === 'function') {
+          return ctx.json().then(function (j) { throw new Error((j && j.error) || r.error.message); }, function () { throw new Error(r.error.message); });
+        }
+        throw new Error(r.error.message);
+      });
     },
     signOut: function () {
       if (mode === 'local') return Promise.resolve();
